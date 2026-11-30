@@ -1,5 +1,5 @@
 import userModel from "../models/user.model.js";
-import { generateToken, verifiToken } from "../utils/auth.utils.js";
+import { generateToken, verifyToken } from "../utils/auth.utils.js";
 
 export const register = async (req, res) => {
   const { username, email, password } = req.body;
@@ -39,6 +39,7 @@ export const register = async (req, res) => {
 
 export const login = async (req, res) => {
   const { username, email, password } = req.body;
+
   const user = await userModel.findOne({
     $or: [{ username: username.toLowerCase() }, { email: email.toLowerCase() }],
   });

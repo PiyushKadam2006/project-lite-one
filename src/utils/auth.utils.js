@@ -9,6 +9,6 @@ return jwt.sign({
 },config.JWT_SECRET,{expiresIn:"1h"})
 }
 
-export const verifiToken = (token)=>{
+export const verifyToken = (token)=>{
    return jwt.verify(token,config.JWT_SECRET)
 }
