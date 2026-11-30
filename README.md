@@ -1,61 +1,68 @@
-# Insta Lite One — Authentication API Practice
+# Insta Lite One — Backend Practice API
 
-A small Node.js backend created to practise a complete authentication flow: accepting user credentials, storing users in MongoDB, hashing passwords, creating JSON Web Tokens (JWTs), and returning the JWT in an HTTP-only cookie.
+A Node.js, Express, and MongoDB learning project for a small social-media backend. It supports authentication, media posts, comments and replies, and likes.
 
-> This repository currently exposes authentication endpoints only. Despite the project name, there are no post, feed, profile, or media-upload features yet.
+This repository is API-only. JWT authentication is stored in an HTTP-only cookie, while uploaded media is saved locally in `src/public/uploads`.
 
-## What this project demonstrates
+## Features
 
-- Structuring an Express application into configuration, model, controller, route, and utility layers.
-- Connecting an application to MongoDB with Mongoose.
-- Creating and querying user records.
-- Hashing passwords with `bcryptjs` before they are saved.
-- Checking a supplied password safely at login.
-- Signing JWTs and storing them in HTTP-only cookies.
-- Reading environment variables with `dotenv` and failing early when required secrets are absent.
+- User registration and login with bcrypt-hashed passwords.
+- One-hour JWTs stored in HTTP-only cookies.
+- Protected post, comment, and like APIs.
+- Media-post creation with a caption and up to 10 uploaded files.
+- Fetching the logged-in user’s posts or another user’s posts.
+- Top-level comments and nested replies.
+- Like/unlike toggle for posts.
 
 ## Technology
 
-| Tool | Purpose in this project |
+| Tool | Purpose |
 | --- | --- |
-| Node.js (ES modules) | Runtime and module system |
-| Express 5 | HTTP server, middleware, and routing |
-| MongoDB + Mongoose | Database connection and `User` model |
+| Node.js + ES modules | Runtime and module format |
+| Express 5 | Server, routes, and middleware |
+| MongoDB + Mongoose | Database and document models |
 | bcryptjs | Password hashing and comparison |
-| jsonwebtoken | JWT signing and verification |
-| cookie-parser | Cookie parsing middleware for future protected routes |
-| dotenv | Loads `.env` configuration |
+| jsonwebtoken | JWT creation and validation |
+| cookie-parser | Reads the JWT cookie |
+| multer | Processes media uploads |
 | morgan | Development request logging |
-| nodemon | Restarts the development server when files change |
+| dotenv | Loads private configuration |
+| nodemon | Restarts the server while developing |
 
 ## Project structure
 
 ```text
 project-lite-one/
-├── server.js                         # Starts the database connection and HTTP server
-├── package.json                      # Dependencies and npm scripts
+├── server.js                          # Connects MongoDB and starts the server
+├── package.json                       # Dependencies and npm scripts
 └── src/
-    ├── app.js                        # Builds and configures the Express application
+    ├── app.js                         # Express setup, middleware, and /api routes
     ├── config/
-    │   ├── config.js                 # Loads and validates environment configuration
-    │   └── db.js                     # Connects Mongoose to MongoDB
+    │   ├── config.js                  # Validates MONGO_URI and JWT_SECRET
+    │   └── db.js                      # MongoDB connection
     ├── controllers/
-    │   └── auth.controller.js        # Registration and login request handlers
+    │   ├── auth.controller.js         # Register and login logic
+    │   └── post.controller.js         # Posts, comments, replies, and likes
+    ├── middleware/auth.middleware.js  # JWT authentication guard
     ├── models/
-    │   └── user.model.js             # User schema, password hook, comparison method
+    │   ├── user.model.js
+    │   ├── post.model.js
+    │   ├── comment.model.js
+    │   └── like.model.js
+    ├── public/uploads/                # Locally saved media files
     ├── routes/
-    │   ├── index.routes.js            # Mounts feature routers
-    │   └── auth.routes.js             # Defines authentication endpoints
-    └── utils/
-        └── auth.utils.js              # JWT generation and verification helpers
+    │   ├── index.routes.js
+    │   ├── auth.routes.js
+    │   └── post.routes.js
+    └── utils/auth.utils.js             # JWT helpers
 ```
 
 ## Getting started
 
-### Prerequisites
+### Requirements
 
-- Node.js 18 or later
-- A MongoDB database (local MongoDB or MongoDB Atlas)
+- Node.js 18 or newer
+- A MongoDB database (local installation or MongoDB Atlas)
 
 ### Install and run
 
@@ -65,7 +72,7 @@ cd project-lite-one
 npm install
 ```
 
-Create a `.env` file in the repository root:
+Create a `.env` file in the project root:
 
 ```env
 MONGO_URI=mongodb://127.0.0.1:27017/insta-lite-one
@@ -73,52 +80,38 @@ JWT_SECRET=replace-this-with-a-long-random-secret
 NODE_ENV=development
 ```
 
-Then start the development server:
-
 ```bash
 npm run dev
 ```
 
-The API listens at `http://localhost:3000`.
+The server runs at `http://localhost:3000`. Uploaded files can be opened at `http://localhost:3000/uploads/<filename>`.
+
+## Authentication
+
+Registration and login set a cookie named `token`. Every `/api/posts` route requires this cookie, so preserve cookies in Postman, Insomnia, or your frontend client.
+
+```bash
+# Log in and save the cookie
+curl -c cookies.txt -X POST http://localhost:3000/api/auth/login \
+  -H "Content-Type: application/json" \
+  -d '{"username":"piyush","email":"piyush@example.com","password":"your-password"}'
+
+# Use the cookie on a private endpoint
+curl -b cookies.txt http://localhost:3000/api/posts
+```
 
 ## API reference
 
-All routes are mounted under `/api`.
+All routes below start with `/api`.
 
-### Register a user
+### Authentication
 
-`POST /api/auth/register`
+| Method | Route | Access | Description |
+| --- | --- | --- | --- |
+| `POST` | `/auth/register` | Public | Creates a user and sets a JWT cookie. |
+| `POST` | `/auth/login` | Public | Checks credentials and sets a JWT cookie. |
 
-Request body:
-
-```json
-{
-  "username": "piyush",
-  "email": "piyush@example.com",
-  "password": "your-strong-password"
-}
-```
-
-Successful response (`201 Created`):
-
-```json
-{
-  "messege": "User register successfully ",
-  "user": {
-    "id": "<mongo-object-id>",
-    "username": "piyush",
-    "email": "piyush@example.com"
-  }
-}
-```
-
-The response also sets a `token` cookie that is HTTP-only, lasts one hour, and uses `secure: true` in production.
-
-### Log in
-
-`POST /api/auth/login`
-
-Request body:
+Request body for both endpoints:
 
 ```json
 {
@@ -128,65 +121,115 @@ Request body:
 }
 ```
 
-The current lookup accepts either a matching username **or** email. You can therefore send one identifier; however, the code currently calls `.toLowerCase()` on both values, so sending only one will throw. For the current implementation, send both fields or add input validation before using the API in real applications.
+> The present controller lowercases both `username` and `email`; supply both fields until input validation is improved.
 
-Successful response (`200 OK`) returns the user details and sets a fresh `token` cookie.
+### Posts
+
+| Method | Route | Access | Description |
+| --- | --- | --- | --- |
+| `POST` | `/posts` | Private | Creates a media post. |
+| `GET` | `/posts` | Private | Gets posts created by the logged-in user. |
+| `GET` | `/posts/:userId` | Private | Gets posts created by a particular user. |
+
+Create a post with `multipart/form-data`:
+
+| Form field | Required | Description |
+| --- | --- | --- |
+| `files` | Yes | One to ten image/video files. |
+| `caption` | No | A caption with a maximum of 2,000 characters. |
+
+```bash
+curl -b cookies.txt -X POST http://localhost:3000/api/posts \
+  -F "caption=Learning Express uploads" \
+  -F "files=@./photo.jpg" \
+  -F "files=@./clip.mp4"
+```
+
+For each uploaded file, the API stores a local URL and identifies it as `image` if its MIME type begins with `image/`; otherwise, it records `video`.
+
+### Comments and replies
+
+| Method | Route | Access | Description |
+| --- | --- | --- | --- |
+| `POST` | `/posts/comment/:postId` | Private | Adds a top-level comment. |
+| `POST` | `/posts/comment/:postId/:commentId` | Private | Adds a reply to a comment. |
+| `GET` | `/posts/comment/:postId` | Private | Gets top-level comments for a post. |
+| `GET` | `/posts/comment/:postId/:commentId` | Private | Gets replies to a specific comment. |
+
+Comment or reply request body:
+
+```json
+{
+  "content": "Great post!"
+}
+```
+
+Top-level comments use `parentComment: null`. Replies store the parent comment’s ID in `parentComment`.
+
+### Likes
+
+| Method | Route | Access | Description |
+| --- | --- | --- | --- |
+| `POST` | `/posts/like/:postId` | Private | Toggles the logged-in user’s like. |
+
+If no like exists, the API creates one. If the user already liked the post, the API deletes that like.
 
 ## Complete workflow
 
 ```mermaid
 flowchart TD
-    A[Client sends POST request] --> B{Endpoint}
-    B -->|/api/auth/register| C[register controller]
-    B -->|/api/auth/login| D[login controller]
+    A[Client sends request] --> B{Auth request?}
+    B -->|Register| C[Find existing username or email]
+    C --> D{Already exists?}
+    D -->|No| E[Create user]
+    E --> F[Hash password in pre-save hook]
+    F --> G[Save user to MongoDB]
+    G --> H[Sign JWT]
+    D -->|Yes| I[Send duplicate-user response]
+    B -->|Login| J[Find user and compare bcrypt password]
+    J --> K{Credentials valid?}
+    K -->|No| L[Send invalid-credentials response]
+    K -->|Yes| H
+    H --> M[Set HTTP-only token cookie]
 
-    C --> E[Find user by username or email]
-    E --> F{Existing user?}
-    F -->|No| G[Create User document]
-    G --> H[Mongoose pre-save hook hashes password with bcrypt]
-    H --> I[Store user in MongoDB]
-    I --> J[Generate JWT with user id and username]
-    F -->|Yes| K[Send duplicate-user response]
-
-    D --> L[Find user by username or email]
-    L --> M{User found?}
-    M -->|No| N[Return invalid-credentials response]
-    M -->|Yes| O[Compare supplied password with bcrypt hash]
-    O --> P{Password valid?}
-    P -->|No| N
-    P -->|Yes| J
-
-    K -. Current code continues without return .-> X[Attempt another create; should be fixed]
-    J --> Q[Set HTTP-only token cookie for 1 hour]
-    Q --> R[Return success response with safe user data]
-
-    S[Server start] --> T[Load and validate MONGO_URI + JWT_SECRET]
-    T --> U[Connect Mongoose to MongoDB]
-    U --> V[Listen on port 3000]
+    A --> N[Request to /api/posts route]
+    N --> O[authenticate middleware]
+    O --> P{Valid token cookie?}
+    P -->|No| Q[401 Unauthorized]
+    P -->|Yes| R[Set req.user from JWT payload]
+    R --> S{Action}
+    S -->|Create post| T[Multer saves uploaded files]
+    T --> U[Create Post with media and caption]
+    S -->|Read posts| V[Query Post documents]
+    S -->|Add comment| W[Confirm post and save Comment]
+    S -->|Reply| X[Confirm post and parent comment, save reply]
+    S -->|Read comments| Y[Query parent comments or replies]
+    S -->|Like| Z{Existing like?}
+    Z -->|No| AA[Create Like]
+    Z -->|Yes| AB[Delete Like]
 ```
 
-## How the request moves through the code
+## How the code is connected
 
-1. `server.js` loads the Express app, waits for `connectDB()`, and then starts port `3000`.
-2. `src/app.js` adds cookie parsing, HTTP request logging, JSON-body parsing, and mounts all routes at `/api`.
-3. `src/routes/index.routes.js` sends `/api/auth/*` traffic to `auth.routes.js`.
-4. `src/routes/auth.routes.js` chooses the `register` or `login` controller.
-5. The controller uses `userModel` to read or write MongoDB data.
-6. During registration, the Mongoose pre-save hook hashes the password before MongoDB receives it.
-7. After successful registration or login, `generateToken()` signs a JWT; the controller places it in an HTTP-only cookie.
+1. `server.js` connects to MongoDB before listening on port 3000.
+2. `app.js` enables body parsing, cookies, logs, static upload serving, and `/api` routing.
+3. `index.routes.js` directs requests to the authentication or posts router.
+4. The authentication middleware verifies `req.cookies.token` before every post action and puts decoded data in `req.user`.
+5. Multer runs before `createPost`, making uploaded files available as `req.files`.
+6. Controllers create and query the User, Post, Comment, and Like Mongoose models.
 
-## Current learning notes and recommended next improvements
+## Current improvement notes
 
-These are observations about the existing code, not features already implemented.
-
-- **Return after duplicate detection.** In `register`, the duplicate-user response is sent but execution continues to `userModel.create()`. Change it to `return res.status(400)...` so the handler stops cleanly.
-- **Validate request data.** Validate that username/email/password exist and are strings before calling `.toLowerCase()`. A library such as Zod, Joi, or express-validator would help.
-- **Do not make passwords unique.** `password` is marked `unique: true` in the schema. Different users should be allowed to choose the same password; remove this index.
-- **Add central error handling.** Database, JWT, and validation errors currently have no shared Express error middleware.
-- **Use consistent response spelling.** Response keys currently use `messege`; rename to `message` when you are ready to make an API-breaking cleanup.
-- **Add protected routes.** `verifiToken` (likely intended as `verifyToken`) is defined but unused. A JWT middleware using it would protect profile or post routes.
-- **Add tests and a production start script.** The project currently has only `dev`; add automated route tests and a `start` command.
-- **Consider a login identifier field.** Instead of requiring both username and email, accept a single `identifier` value and query it against both fields.
+- Add `return` when registration finds an existing user; the current handler sends a response but keeps running.
+- Validate inputs before calling `.toLowerCase()` or querying MongoDB.
+- Remove the `unique: true` constraint from passwords; multiple users may safely use the same password, as long as it is hashed.
+- Add a unique compound `{ user, post }` index to prevent duplicate likes in concurrent requests.
+- Return `200 OK`, not `401`, when a like is successfully removed.
+- Add error-handling middleware for invalid IDs, database errors, and upload errors.
+- Add timestamps to the Post schema for feed sorting.
+- Restrict Multer file types and sizes before deploying beyond practice.
+- Use cloud object storage instead of committed local uploads in production.
+- Add tests and a normal `start` script.
 
 ## Why each function and field exists
 
@@ -194,44 +237,53 @@ These are observations about the existing code, not features already implemented
 
 | Item | Why it exists |
 | --- | --- |
-| `connectDB()` | Opens the MongoDB connection before the app begins accepting requests. |
-| `app.listen(3000)` | Makes the Express API reachable on port 3000. |
-| `express.json()` | Converts JSON request bodies into `req.body`, so controllers can read credentials. |
-| `cookieParser()` | Parses incoming cookies; useful when future protected endpoints need to read the JWT cookie. |
-| `morgan('dev')` | Logs each request during development for easy debugging. |
-| `userSchema.pre('save')` | Runs automatically before saving a user so raw passwords are never deliberately stored in the database. |
-| `comparePassword(candidatePassword)` | Compares a login password with its bcrypt hash without exposing or decrypting the stored hash. |
-| `generateToken({ id, username })` | Creates a signed, one-hour JWT that identifies the authenticated user. |
-| `verifiToken(token)` | Verifies and decodes a JWT; it is ready for use in authentication middleware, though unused today. |
-| `register(req, res)` | Handles account creation, duplicate checking, user creation, token creation, and the registration response. |
-| `login(req, res)` | Finds a user, checks the password, creates a token, and returns a login response. |
+| `connectDB()` | Opens MongoDB before accepting requests. |
+| `express.json()` | Places JSON body data in `req.body`. |
+| `cookieParser()` | Makes the JWT available as `req.cookies.token`. |
+| `express.static('src/public')` | Serves saved upload files from `/uploads`. |
+| `authenticate()` | Verifies the JWT and prevents anonymous post actions. |
+| `generateToken()` | Signs a JWT containing the user ID and username. |
+| `verifyToken()` | Validates a JWT and returns its payload. |
+| `userSchema.pre('save')` | Hashes changed passwords before database storage. |
+| `comparePassword()` | Safely compares a login password to a bcrypt hash. |
+| `createPost()` | Maps uploaded files into media records and creates a post. |
+| `getPosts()` / `getUserPosts()` | Fetch posts for the logged-in or requested user. |
+| `addComment()` | Saves a top-level comment after checking the post exists. |
+| `addCommentReply()` | Saves a reply after checking the post and parent comment. |
+| `getAllComments()` | Fetches comments where `parentComment` is `null`. |
+| `getAllReplyComments()` | Fetches replies for one parent comment. |
+| `createLike()` | Creates or deletes the logged-in user’s like. |
 
-### Configuration fields
+### Configuration and cookie fields
 
 | Field | Why it exists |
 | --- | --- |
-| `MONGO_URI` | Tells Mongoose which MongoDB database to connect to. It is kept in environment variables so connection details are not committed. |
-| `JWT_SECRET` | Secret key used to sign and verify tokens. It must stay private, otherwise tokens could be forged. |
-| `NODE_ENV` | Controls whether the token cookie uses the `secure` flag; production requires HTTPS. |
+| `MONGO_URI` | Private MongoDB connection string. |
+| `JWT_SECRET` | Private key for signing and checking tokens. |
+| `NODE_ENV` | Enables HTTPS-only cookies in production. |
+| `httpOnly` | Keeps browser JavaScript from reading the cookie. |
+| `secure` | Allows the cookie only over HTTPS in production. |
+| `sameSite: 'strict'` | Reduces cross-site request-forgery exposure. |
+| `maxAge: 3600000` | Expires the cookie after one hour. |
 
-### User document fields
+### Database fields and relationships
 
-| Field | Why it exists | Current behavior |
-| --- | --- | --- |
-| `username` | Human-readable account identifier. | Required, unique, trimmed, and lowercased. |
-| `email` | Contact/login identifier for an account. | Required, unique, trimmed, and lowercased. |
-| `password` | Credential used to prove account ownership. | Required and bcrypt-hashed before save. The current `unique: true` setting should be removed. |
-| `_id` | MongoDB’s automatic unique record identifier. | Included in the JWT and returned to the client as `id`. |
-
-### Cookie fields
-
-| Cookie option | Why it exists |
+| Field | Why it exists |
 | --- | --- |
-| `httpOnly: true` | Prevents browser JavaScript from reading the token, reducing exposure during XSS attacks. |
-| `secure: NODE_ENV === 'production'` | Sends the cookie only over HTTPS in production. |
-| `sameSite: 'strict'` | Limits when browsers attach the cookie across sites, helping reduce CSRF risk. |
-| `maxAge: 3600000` | Expires the cookie after one hour, matching the JWT expiry. |
+| `User.username` | Required, normalized account name. |
+| `User.email` | Required, normalized, unique contact/login identifier. |
+| `User.password` | Bcrypt hash used to verify login credentials. |
+| `Post.user` | Links a post to its creator. |
+| `Post.media[].url` | Local browser-accessible path of an uploaded file. |
+| `Post.media[].mediaType` | Tells clients whether media is an image or video. |
+| `Post.caption` | Optional post text, limited to 2,000 characters. |
+| `Comment.user` | Links a comment or reply to its author. |
+| `Comment.post` | Links a comment to its post. |
+| `Comment.content` | Trimmed comment text, limited to 1,000 characters. |
+| `Comment.parentComment` | `null` for top-level comments; parent ID for replies. |
+| `Like.user` and `Like.post` | Together represent one user liking one post. |
+| Comment/Like `timestamps` | Record creation and update times for sorting and auditing. |
 
 ## License
 
-The repository currently declares the ISC license in `package.json`.
+The project declares the ISC license in `package.json`.
